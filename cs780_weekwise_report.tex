@@ -1,0 +1,186 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{hyperref}
+\usepackage{enumitem}
+
+\title{CS780 Capstone Project: OBELIX: the Warehouse Robot}
+\author{
+FirstName \textit{<Middle Name if any>} LastName \\
+roll no. \\
+\{name\}@iitk.ac.in \\
+Indian Institute of Technology Kanpur (IIT Kanpur)
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section*{Abstract}
+This project studies reinforcement learning for the OBELIX warehouse robot, where the agent must find, attach, push, and unwedge a grey box at the arena boundary under partial observability. I followed a week-wise model evolution: First-Visit Monte Carlo (Week 1), SARSA (Week 2), PPO and SAC (Week 3), and PPO+ICM (Week 4). The main innovation was curiosity-driven PPO (ICM) to handle sparse rewards and exploration difficulty in blinking/moving target settings. Across submissions, PPO+ICM produced the best and most stable performance, with final scores concentrated near \(-1515\), outperforming earlier tabular and non-curiosity baselines.
+
+\section{Competition Result}
+\textbf{Codabench Username:} \textit{[fill here]} \\
+\textbf{Final leaderboard rank (Test Phase):} \textit{[fill here]} \\
+\textbf{Leaderboard rank -- Level 1 (static):} \textit{[fill here]} \\
+\textbf{Leaderboard rank -- Level 2 (blinking):} \textit{[fill here]} \\
+\textbf{Leaderboard rank -- Level 3 (moving + blinking):} \textit{[fill here]}
+
+\subsection*{Number of Valid Submissions}
+\begin{table}[H]
+\centering
+\caption{Valid submissions across phases}
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Phase} & \textbf{Number of valid submissions} \\
+\midrule
+Development Level 1 & 6 \\
+Development Level 2 & 4 \\
+Development Level 3 & 2 \\
+Test Phase & 4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Introduction and Problem Description}
+The motivation of this capstone is to build a robust RL policy for a realistic behavior-based robotics task where the agent operates with limited sensing and delayed reward signals. In the OBELIX environment, the robot must complete a sequential behavioral pipeline: \textit{find} the grey box, \textit{attach} to it, \textit{push} it toward the boundary, and finally \textit{unwedge/detach} after successful boundary contact.
+
+The environment provides an 18-bit observation vector consisting of sonar near/far signals, infrared detection, and a stuck flag. The action space is discrete with five actions: \texttt{L45}, \texttt{L22}, \texttt{FW}, \texttt{R22}, and \texttt{R45}. Difficulty increases from static box (Level 1), to blinking box (Level 2), to moving+blinking box (Level 3), with optional wall obstacles introducing navigation bottlenecks and heavy penalties.
+
+This is naturally a POMDP: observations are local and incomplete, while the hidden state (global robot-box geometry and future dynamics) is not directly available. The central objective in this project is to maximize mean cumulative reward while maintaining robustness across difficulty levels and wall configurations.
+
+\section{Approach and Model Evolution}
+\subsection{Baseline and Initial Attempts}
+I started with tabular methods to understand environment dynamics and reward structure. Week 1 used First-Visit Monte Carlo (FV-MC), which was easy to implement but had high variance and poor sample efficiency for long-horizon sparse reward episodes. Week 2 moved to SARSA, which improved learning stability in best-case checkpoints due to bootstrapped TD updates.
+
+\subsection{Evolution Across Phases}
+\begin{itemize}[leftmargin=1.5em]
+    \item \textbf{Week 1 (FV-MC):} learned basic policy structure but showed unstable late-checkpoint behavior.
+    \item \textbf{Week 2 (SARSA):} large improvement in best score, but still high variance across submissions.
+    \item \textbf{Week 3 (PPO + SAC):} transition to deep RL; PPO worked well, SAC performed poorly in submitted checkpoint.
+    \item \textbf{Week 4 (PPO+ICM):} curiosity-based exploration added to PPO and achieved strongest and most consistent scores.
+\end{itemize}
+
+\subsection{Final Strategy: PPO + ICM}
+The final best model is an actor-critic PPO policy with an Intrinsic Curiosity Module (ICM). The policy uses raw 18-bit observations as input and outputs action logits over the 5 discrete actions. PPO contributes clipped policy updates and stable on-policy optimization, while ICM adds intrinsic reward proportional to prediction error in feature dynamics, encouraging useful exploration in sparse and partially observable settings.
+
+Exploration strategy moved from explicit \(\epsilon\)-greedy (tabular stages) to entropy-regularized stochastic policies (PPO/SAC), and finally to combined entropy + curiosity exploration in PPO+ICM. Reward shaping in the final stage was intrinsic (not manual extrinsic redesign), i.e., curiosity reward scaled by \(\eta\) and combined with environment reward. This approach is behaviorally aligned with the original OBELIX challenge where discovering informative interactions is critical.
+
+\section{Experiments and Implementation Details}
+\subsection{Training Setup}
+All models were trained with max episode horizon aligned to project setup (up to 2000/3000 depending on training script), and evaluated through Codabench submissions. Tabular methods were trained on CPU-friendly pipelines. Deep models were implemented in PyTorch, with design choices optimized for constrained compute (small hidden layers, checkpointing, and non-rendered training).
+
+\subsection{Hyperparameter Summary}
+\begin{table}[H]
+\centering
+\caption{Representative hyperparameters by major model}
+\begin{tabular}{@{}p{2.7cm}p{9.2cm}@{}}
+\toprule
+\textbf{Model} & \textbf{Key hyperparameters} \\
+\midrule
+FV-MC & \(\gamma=0.99\), \(\epsilon=0.1\), tabular \(Q\), first-visit return averaging \\
+SARSA & \(\gamma=0.99\), decaying \(\alpha\), decaying \(\epsilon\), on-policy TD update \\
+PPO & \(\gamma=0.99\), GAE(\(\lambda\)), clipped objective, entropy bonus, hidden size 64 \\
+SAC (discrete) & twin Q critics, replay buffer, entropy temperature \(\alpha\), off-policy updates \\
+PPO+ICM & PPO + curiosity reward (\(\eta\)), ICM \(\beta\), intrinsic reward normalization, periodic eval checkpoints \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation Strategy}
+Model quality was measured using repeated Codabench submissions and comparison of week-wise scores. To reduce overfitting risk, I used multiple checkpoints and compared generalization behavior instead of selecting purely the final training checkpoint by episode index.
+
+\section{Results}
+\subsection{Week-wise Submission Scores}
+\begin{table}[H]
+\centering
+\caption{Development and test-phase submission scores used in analysis}
+\begin{tabular}{@{}llc@{}}
+\toprule
+\textbf{Week} & \textbf{Algorithm / Checkpoint} & \textbf{Score} \\
+\midrule
+Week 1 & FV-MC (best among submitted) & -17596.60 \\
+Week 2 & SARSA (best among submitted) & -1985.80 \\
+Week 3 & PPO (\texttt{ppo\_best.pt}) & -1980.70 \\
+Week 3 & SAC (\texttt{best\_sac.pt}) & -238770.20 \\
+Week 4 & PPO+ICM (best) & -1514.90 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Model Performance Comparison}
+The best-performing model overall was PPO+ICM. Beyond the best single score, its strongest advantage was consistency: four Week 4 submissions clustered very tightly near \(-1515\), which indicates robust behavior rather than accidental performance spikes. In contrast, tabular methods and SAC showed larger instability across checkpoints/submissions.
+
+\subsection{Why PPO+ICM Worked Best}
+In this task, external reward is sparse and often delayed. Curiosity-driven intrinsic reward helped the agent explore novel transitions and recover from local failure loops (e.g., blind rotation, repeated wall collisions). PPO's clipped update further improved stability and prevented catastrophic policy jumps.
+
+\section{Error Analysis and Discussion}
+\subsection{Failure Modes by Difficulty}
+\textbf{Level 1 (static):} failures mainly occurred due to poor orientation policy after initial detection and repeated stuck states near walls. \\
+\textbf{Level 2 (blinking):} intermittent visibility caused tracking loss; agents often switched to ineffective search rotations after losing the box signal. \\
+\textbf{Level 3 (moving + blinking):} interception timing became difficult, and policy errors in heading correction caused long penalty-heavy episodes. \\
+\textbf{With walls:} many failures came from pushing trajectories that trapped the robot-box pair near obstacles, triggering repeated stuck penalties.
+
+\subsection{Limitations}
+Despite strong Week 4 scores, all final values are still negative, showing substantial room for improvement in success reliability and penalty minimization. The current policy is reactive and memory-limited (no recurrent latent state), which is a bottleneck in POMDP settings with blinking observations.
+
+\subsection{Improvements with More Time}
+Future improvements include recurrent PPO/transformer memory for partial observability, explicit subgoal decomposition (search/attach/push modes), obstacle-aware shaping, and robust multi-seed hyperparameter sweeps with formal ablation.
+
+\section{Conclusion}
+This project demonstrates a clear week-wise model evolution from tabular control to deep curiosity-driven policy learning for OBELIX. The best final approach, PPO+ICM, gave the strongest and most stable performance among tested methods. The key takeaway is that partially observable robotic tasks require both stable policy optimization and directed exploration; curiosity mechanisms can significantly improve learning under sparse rewards. Future work should focus on memory-based policies, stronger robustness against wall interactions, and transfer to more realistic physical dynamics.
+
+\section*{LLM Usage Declaration}
+\textbf{Which LLM was used?} ChatGPT
+
+\subsection*{Where LLM was used}
+\begin{table}[H]
+\centering
+\caption{LLM usage details}
+\begin{tabular}{@{}p{6.0cm}p{2.5cm}p{5.5cm}@{}}
+\toprule
+\textbf{Part} & \textbf{Used LLM?} & \textbf{Purpose of using LLM} \\
+\midrule
+Understanding concepts & Yes & Clarified PPO/ICM intuition and training behavior interpretation \\
+Ideation / brainstorming & Yes & Suggested possible debugging directions and experiment ideas \\
+Debugging small code snippets & Yes & Helped identify wrong logic causing non-learning or unstable training \\
+Plotting / visualization code & No & Not used for this \\
+Grammar / writing style & Yes & Improved wording and report readability \\
+Report structure / section ideas & Yes & Helped align report to required template sections \\
+Other (code correction support) & Yes & Used for code correction and logic understanding only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection*{Other Sources Referred}
+\begin{itemize}[leftmargin=1.5em]
+    \item Course lectures and capstone document
+    \item PPO and ICM research papers listed in references
+\end{itemize}
+
+\subsection*{My Own Contribution}
+I independently implemented and trained multiple RL algorithms week-wise (FV-MC, SARSA, PPO, SAC, PPO+ICM), prepared submission agents/checkpoints, analyzed score trends, identified failure modes, and iteratively improved training logic. LLM was only used for code correction support, logic checks, and conceptual clarification in difficult debugging stages; the experimentation, model selection, and result interpretation were my own work.
+
+\begin{thebibliography}{9}
+\bibitem{ppo}
+J. Schulman, F. Wolski, P. Dhariwal, A. Radford, and O. Klimov,
+``Proximal Policy Optimization Algorithms,''
+\textit{arXiv preprint arXiv:1707.06347}, 2017.
+
+\bibitem{icm}
+D. Pathak, P. Agrawal, A. A. Efros, and T. Darrell,
+``Curiosity-driven Exploration by Self-supervised Prediction,''
+\textit{Proceedings of ICML}, 2017.
+
+\bibitem{obelix}
+S. Mahadevan and J. Connell,
+``Automatic Programming of Behavior-based Robots using Reinforcement Learning,''
+\textit{Artificial Intelligence}, vol. 55, no. 2--3, pp. 311--365, 1992.
+\end{thebibliography}
+
+\end{document}
